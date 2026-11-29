@@ -6,7 +6,7 @@ CREATE FOREIGN TABLE ext.olist_customers_dataset (
     customer_state text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_customers_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_customers_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -22,7 +22,7 @@ CREATE FOREIGN TABLE ext.olist_orders_dataset (
     order_estimated_delivery_date text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_orders_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_orders_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -37,7 +37,7 @@ CREATE FOREIGN TABLE ext.olist_order_items_dataset (
     freight_value text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_order_items_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_order_items_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -50,7 +50,7 @@ CREATE FOREIGN TABLE ext.olist_order_payments_dataset (
     payment_value text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_order_payments_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_order_payments_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -65,7 +65,7 @@ CREATE FOREIGN TABLE ext.olist_order_reviews_dataset (
     review_answer_timestamp text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_order_reviews_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_order_reviews_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -82,7 +82,7 @@ CREATE FOREIGN TABLE ext.olist_products_dataset (
     product_width_cm text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_products_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_products_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -94,7 +94,7 @@ CREATE FOREIGN TABLE ext.olist_sellers_dataset (
     seller_state text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_sellers_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_sellers_dataset.csv',
     format 'csv', 
     header 'true'
 );
@@ -104,7 +104,7 @@ CREATE FOREIGN TABLE ext.product_category_name_translation (
     product_category_name_english text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/product_category_name_translation.csv',
+    filename '/data/snapshots/batch_001/product_category_name_translation.csv',
     format 'csv', 
     header 'true'
 );
@@ -117,7 +117,7 @@ CREATE FOREIGN TABLE ext.olist_geolocation_dataset (
     geolocation_state text
 ) SERVER olist
 OPTIONS (
-    filename '/data/snapshots/batch_001_initial/olist_geolocation_dataset.csv',
+    filename '/data/snapshots/batch_001/olist_geolocation_dataset.csv',
     format 'csv', 
     header 'true'
 );

@@ -1,9 +1,3 @@
-CREATE TABLE IF NOT EXISTS audit.batch (
-    batch_name text PRIMARY KEY,
-    type text NOT NULL DEFAULT 'full' CHECK (type IN ('full', 'delta')),
-    description text
-);
-
 CREATE TABLE IF NOT EXISTS audit.run (
     run_id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     batch_name text NOT NULL,
@@ -26,6 +20,7 @@ CREATE TABLE IF NOT EXISTS audit.run_step (
     rows_inserted int,
     rows_updated int,
     rows_rejected int,
+    rows_fixed int,
     error_message text
 );
 

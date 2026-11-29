@@ -8,7 +8,7 @@ CREATE TABLE raw.customers (
     loaded_at timestamptz NOT NULL,
     source_name text NOT NULL
 );
-
+    
 CREATE TABLE raw.orders (
     order_id text,
     customer_id text, 

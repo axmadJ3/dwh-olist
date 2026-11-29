@@ -41,13 +41,6 @@ BEGIN
 END
 $$;
 
-CREATE OR REPLACE FUNCTION etl.batch_type(p_batch text)
-RETURNS text
-LANGUAGE sql STABLE
-AS $$
-    SELECT coalesce((SELECT type FROM audit.batch WHERE batch_name = p_batch), 'full');
-$$;
-
 CREATE OR REPLACE FUNCTION etl.count_failed(p_run_id int, p_stage text)
 RETURNS int
 LANGUAGE sql STABLE
