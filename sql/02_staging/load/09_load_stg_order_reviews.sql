@@ -10,7 +10,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -81,6 +80,14 @@ BEGIN
                     trim(r.review_answer_timestamp),
                     ''
                 ) AS answer_raw,
+                (r.review_id IS DISTINCT FROM lower(trim(r.review_id))
+                OR r.order_id IS DISTINCT FROM trim(r.order_id)
+                OR r.review_score IS DISTINCT FROM lower(trim(r.review_score))
+                OR r.review_comment_title IS DISTINCT FROM trim(r.review_comment_title)
+                OR r.review_comment_message IS DISTINCT FROM trim(r.review_comment_message)
+                OR r.review_creation_date IS DISTINCT FROM trim(r.review_creation_date)
+                OR r.review_answer_timestamp IS DISTINCT FROM trim(r.review_answer_timestamp)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(
                     jsonb_build_array(
@@ -154,7 +161,6 @@ BEGIN
         ), deduplicated AS (
             SELECT
                 validated.*,
-
                 row_number() OVER (
                     PARTITION BY
                         review_id,
@@ -162,7 +168,6 @@ BEGIN
                         (basic_rule IS NULL)
                     ORDER BY src_hash
                 ) AS rn
-
             FROM validated
         )
         SELECT
@@ -187,7 +192,6 @@ BEGIN
             v_step_id,
             'order_reviews',
             t.rule_code,
-
             coalesce(
                 t.review_id,
                 t.source_row ->> 'review_id'
@@ -196,7 +200,6 @@ BEGIN
                 t.order_id,
                 t.source_row ->> 'order_id'
             ),
-
             t.source_row,
             v_loaded_at
         FROM tmp_order_reviews t
@@ -312,19 +315,9 @@ BEGIN
             resolution_note = 'не отклонено в batch ' || p_batch
         WHERE q.table_name = 'order_reviews'
             AND q.status = 'open'
-            AND q.last_step_id <> v_step_id
-            AND (
-                v_type = 'full'
-                OR EXISTS (
-                    SELECT 1
-                    FROM staging.order_reviews sr
-                    WHERE
-                        replace(sr.review_id::text, '-', '')
-                            || '|' ||
-                        replace(sr.order_id::text, '-', '')
-                            = q.business_key));
-    
-        SELECT count(*)
+            AND q.last_step_id <> v_step_id;
+        
+        SELECT count(*) FILTER (WHERE t.was_fixed)
         INTO v_fix
         FROM tmp_order_reviews t
         WHERE t.rule_code IS NULL;

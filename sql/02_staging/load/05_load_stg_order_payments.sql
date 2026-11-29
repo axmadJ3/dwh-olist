@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE PROCEDURE etl.load_stg_payments(
+CREATE OR REPLACE PROCEDURE etl.load_stg_order_payments(
     p_batch text,
     p_run_id int DEFAULT NULL
 )
@@ -10,7 +10,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -77,6 +76,12 @@ BEGIN
                     trim(r.payment_value),
                     ''
                 ) AS payment_value_raw,
+                (r.order_id IS DISTINCT FROM lower(trim(r.order_id))
+                OR r.payment_sequential IS DISTINCT FROM trim(r.payment_sequential)
+                OR r.payment_type IS DISTINCT FROM lower(trim(r.payment_type))
+                OR r.payment_installments IS DISTINCT FROM trim(r.payment_installments)
+                OR r.payment_value IS DISTINCT FROM trim(r.payment_value)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(
                     jsonb_build_array(
@@ -107,8 +112,7 @@ BEGIN
                             'boleto',
                             'voucher',
                             'debit_card',
-                            'not_defined'
-                        )
+                            'not_defined')
                         THEN 'PAY_TYPE_INVALID'
                     WHEN payment_installments_raw IS NULL
                         OR payment_installments_raw !~ '^[0-9]+$'
@@ -264,19 +268,9 @@ BEGIN
             resolution_note = 'не отклонено в batch ' || p_batch
         WHERE q.table_name = 'order_payments'
             AND q.status = 'open'
-            AND q.last_step_id <> v_step_id
-            AND (
-                v_type = 'full'
-                OR EXISTS (
-                    SELECT 1
-                    FROM staging.order_payments sp
-                    WHERE
-                        replace(sp.order_id::text, '-', '')
-                            || ','
-                            || sp.payment_sequential::text
-                        = q.business_key));
+            AND q.last_step_id <> v_step_id;
 
-        SELECT count(*)
+        SELECT count(*) FILTER (WHERE t.was_fixed)
         INTO v_fix
         FROM tmp_payments t
         WHERE t.rule_code IS NULL;

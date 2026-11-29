@@ -6,7 +6,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -35,9 +34,9 @@ BEGIN
                     AS product_id,
                 NULLIF(trim(r.product_category_name),'')
                     AS product_category_name,
-                NULLIF(trim(r.product_name_length),'')
+                NULLIF(trim(r.product_name_lenght),'')
                     AS name_raw,
-                NULLIF(trim(r.product_description_length),'')
+                NULLIF(trim(r.product_description_lenght),'')
                     AS description_raw,
                 NULLIF(trim(r.product_photos_qty),'')
                     AS photos_raw,
@@ -49,9 +48,19 @@ BEGIN
                     AS height_raw,
                 NULLIF(trim(r.product_width_cm),'')
                     AS width_raw,
+                (r.product_id IS DISTINCT FROM lower(trim(r.product_id))
+                 OR r.product_category_name IS DISTINCT FROM trim(r.product_category_name)
+                 OR r.product_name_lenght IS DISTINCT FROM trim(r.product_name_lenght)
+                 OR r.product_description_lenght IS DISTINCT FROM trim(r.product_description_lenght)
+                 OR r.product_photos_qty IS DISTINCT FROM trim(r.product_photos_qty)
+                 OR r.product_weight_g IS DISTINCT FROM trim(r.product_weight_g)
+                 OR r.product_length_cm IS DISTINCT FROM trim(r.product_length_cm)
+                 OR r.product_height_cm IS DISTINCT FROM trim(r.product_height_cm)
+                 OR r.product_width_cm IS DISTINCT FROM trim(r.product_width_cm)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(jsonb_build_array(r.product_id,r.product_category_name,
-                    r.product_name_length,r.product_description_length,
+                    r.product_name_lenght,r.product_description_lenght,
                     r.product_photos_qty,r.product_weight_g,r.product_length_cm,
                     r.product_height_cm,r.product_width_cm)::text) AS src_hash
             FROM raw.products r
@@ -200,10 +209,12 @@ BEGIN
             resolved_at = v_loaded_at,
             resolution_note ='не отклонено в batch '||p_batch
         WHERE q.table_name ='products' AND q.status='open'
-            AND q.last_step_id<>v_step_id
-            AND (v_type='full' OR EXISTS(
-                SELECT 1 FROM staging.products sp
-                WHERE replace(sp.product_id::text,'-','')=q.business_key));
+            AND q.last_step_id<>v_step_id;
+
+        SELECT count(*) FILTER (WHERE t.was_fixed)
+        INTO v_fix
+        FROM tmp_products t
+        WHERE t.rule_code IS NULL;
 
         IF v_read<>v_ins+v_rej THEN
             RAISE EXCEPTION

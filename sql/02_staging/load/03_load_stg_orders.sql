@@ -10,7 +10,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -73,6 +72,15 @@ BEGIN
                     AS delivered_raw,
                 NULLIF(trim(r.order_estimated_delivery_date), '')
                     AS estimated_raw,
+                (r.order_id IS DISTINCT FROM lower(trim(r.order_id))
+                 OR r.customer_id IS DISTINCT FROM lower(trim(r.customer_id))
+                 OR r.order_status IS DISTINCT FROM lower(trim(r.order_status))
+                 OR r.order_purchase_timestamp IS DISTINCT FROM trim(r.order_purchase_timestamp)
+                 OR r.order_approved_at IS DISTINCT FROM trim(r.order_approved_at)
+                 OR r.order_delivered_carrier_date IS DISTINCT FROM trim(r.order_delivered_carrier_date)
+                 OR r.order_delivered_customer_date IS DISTINCT FROM trim(r.order_delivered_customer_date)
+                 OR r.order_estimated_delivery_date IS DISTINCT FROM trim(r.order_estimated_delivery_date)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(jsonb_build_array(
                     r.order_id,
@@ -296,14 +304,12 @@ BEGIN
                 'не отклонено в batch ' || p_batch
         WHERE q.table_name = 'orders'
             AND q.status = 'open'
-            AND q.last_step_id <> v_step_id
-            AND (
-                v_type = 'full'
-                OR EXISTS (
-                    SELECT 1
-                    FROM staging.orders so
-                    WHERE replace(
-                        so.order_id::text, '-', '') = q.business_key));
+            AND q.last_step_id <> v_step_id;
+
+        SELECT count(*) FILTER (WHERE t.was_fixed)
+        INTO v_fix
+        FROM tmp_orders t
+        WHERE t.rule_code IS NULL;
 
         IF v_read <> v_ins + v_rej THEN
             RAISE EXCEPTION

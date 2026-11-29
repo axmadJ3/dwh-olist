@@ -10,7 +10,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -49,6 +48,11 @@ BEGIN
                 NULLIF(trim(r.seller_zip_code_prefix), '') AS zip_raw,
                 NULLIF(trim(r.seller_city), '') AS seller_city,
                 NULLIF(upper(trim(r.seller_state)), '') AS seller_state,
+                (r.seller_id IS DISTINCT FROM lower(trim(r.seller_id))
+                OR r.seller_zip_code_prefix IS DISTINCT FROM trim(r.seller_zip_code_prefix)
+                OR r.seller_city IS DISTINCT FROM lower(trim(r.seller_city))
+                OR r.seller_state IS DISTINCT FROM trim(r.seller_state)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(jsonb_build_array(
                     r.seller_id,
@@ -218,19 +222,10 @@ BEGIN
                 resolution_note = 'не отклонено в batch ' || p_batch
             WHERE q.table_name = 'sellers'
                 AND q.status = 'open'
-                AND q.last_step_id <> v_step_id
-                AND (
-                    v_type = 'full'
-                    OR EXISTS (
-                        SELECT 1
-                        FROM staging.sellers ss
-                        WHERE replace(
-                            ss.seller_id::text, '-', ''
-                        ) = q.business_key
-                    )
-                );
+                AND q.last_step_id <> v_step_id;
 
-        SELECT count(*) INTO v_fix
+        SELECT count(*) FILTER(WHERE t.was_fixed)
+        INTO v_fix
         FROM tmp_sellers t
         WHERE t.rule_code IS NULL
             AND t.zip_raw ~ '^[0-9]{1,4}$';

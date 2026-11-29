@@ -10,7 +10,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_kind(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -57,7 +56,6 @@ BEGIN
         WITH normalized AS (
             SELECT
                 r.source_name,
-
                 NULLIF(lower(trim(r.order_id)), '')
                     AS order_id,
                 NULLIF(trim(r.order_item_id), '')
@@ -72,6 +70,14 @@ BEGIN
                     AS price_raw,
                 NULLIF(trim(r.freight_value), '')
                     AS freight_raw,
+                (r.order_id IS DISTINCT FROM lower(trim(r.order_id))
+                 OR r.order_item_id IS DISTINCT FROM trim(r.order_item_id)
+                 OR r.product_id IS DISTINCT FROM lower(trim(r.product_id))
+                 OR r.seller_id IS DISTINCT FROM lower(trim(r.seller_id))
+                 OR r.shipping_limit_date  IS DISTINCT FROM trim(r.shipping_limit_date)
+                 OR r.price IS DISTINCT FROM trim(r.price)
+                 OR r.freight_value IS DISTINCT FROM trim(r.freight_value)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
                 md5(jsonb_build_array(
                     r.order_id,
@@ -301,19 +307,12 @@ BEGIN
             resolution_note = 'не отклонено в batch ' || p_batch
         WHERE q.table_name = 'order_items'
             AND q.status = 'open'
-            AND q.last_step_id <> v_step_id
-            AND (
-                v_type = 'full'
-                OR EXISTS (
-                    SELECT 1
-                    FROM staging.order_items soi
-                    WHERE concat_ws(
-                        '|',
-                        replace(soi.order_id::text, '-', ''),
-                        soi.order_item_id::text
-                    ) = q.business_key
-                )
-            );
+            AND q.last_step_id <> v_step_id;
+
+        SELECT count(*) FILTER (WHERE t.was_fixed)
+        INTO v_fix
+        FROM tmp_order_items t
+        WHERE t.rule_code IS NULL;
 
         IF v_read <> v_ins + v_rej THEN
             RAISE EXCEPTION
@@ -325,7 +324,7 @@ BEGIN
 
     EXCEPTION WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS
-            v_error = MESSAGE_TEXT;
+        v_error = MESSAGE_TEXT;
         v_read := 0;
         v_ins := 0;
         v_rej := 0;

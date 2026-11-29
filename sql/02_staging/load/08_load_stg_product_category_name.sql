@@ -9,7 +9,6 @@ DECLARE
     v_own_run boolean := false;
     v_step_id int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_rej int := 0;
@@ -51,61 +50,52 @@ BEGIN
         WITH normalized AS (
             SELECT
                 r.source_name,
-
                 NULLIF(
                     trim(r.product_category_name),
                     ''
                 ) AS product_category_name,
-
                 NULLIF(
                     trim(r.product_category_name_english),
                     ''
                 ) AS product_category_name_english,
-
+                (r.product_category_name IS DISTINCT FROM lower(trim(r.product_category_name))
+                OR r.product_category_name_english IS DISTINCT FROM trim(r.product_category_name_english)
+                ) AS was_fixed,
                 to_jsonb(r) AS source_row,
-
                 md5(
                     jsonb_build_array(
                         r.product_category_name,
                         r.product_category_name_english
                     )::text
                 ) AS src_hash
-
             FROM raw.product_category_name r
         ),
         validated AS (
             SELECT
                 normalized.*,
-
                 CASE
                     WHEN product_category_name IS NULL
                         THEN 'CAT_NAME_FORMAT'
-
                     WHEN product_category_name_english IS NULL
                         THEN 'CAT_NAME_EN_FORMAT'
                 END AS basic_rule
-
             FROM normalized
         ),
         deduplicated AS (
             SELECT
                 validated.*,
-
                 row_number() OVER (
                     PARTITION BY product_category_name,
                                  (basic_rule IS NULL)
                     ORDER BY src_hash
                 ) AS rn
-
             FROM validated
         )
         SELECT
             deduplicated.*,
-
             CASE
                 WHEN basic_rule IS NOT NULL
                     THEN basic_rule
-
                 WHEN rn > 1
                     THEN 'CAT_NAME_DUPLICATE'
             END AS rule_code
@@ -223,20 +213,11 @@ BEGIN
             status = 'resolved',
             resolved_at = v_loaded_at,
             resolution_note = 'не отклонено в batch ' || p_batch
-
         WHERE q.table_name = 'product_category_name'
             AND q.status = 'open'
-            AND q.last_step_id <> v_step_id
-            AND (
-                v_type = 'full'
-                OR EXISTS (
-                    SELECT 1
-                    FROM staging.product_category_name pc
-                    WHERE pc.product_category_name = q.business_key
-                )
-            );
+            AND q.last_step_id <> v_step_id;
 
-        SELECT count(*)
+        SELECT count(*) FILTER(WHERE t.was_fixed)
         INTO v_fix
         FROM tmp_product_category_name t
         WHERE t.rule_code IS NULL;
@@ -269,7 +250,6 @@ BEGIN
         rows_fixed = v_fix,
         error_message = v_error,
         finished_at = clock_timestamp()
-
     WHERE step_id = v_step_id;
 
     IF v_own_run THEN
