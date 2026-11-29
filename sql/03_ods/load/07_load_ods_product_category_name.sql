@@ -9,19 +9,19 @@ DECLARE
     v_run_id int := p_run_id;
     v_own_run boolean := false;
     v_step_id int;
+    v_stg_step int;
     v_loaded_at timestamptz;
     v_read int := 0;
     v_ins int := 0;
     v_upd int := 0;
     v_del int := 0;
     v_active int := 0;
+    v_held int := 0;
     v_error text;
 BEGIN
     IF v_run_id IS NULL THEN
-        INSERT INTO audit.run (batch_name)
-        VALUES (p_batch)
+        INSERT INTO audit.run (batch_name) VALUES (p_batch)
         RETURNING run_id INTO v_run_id;
-
         v_own_run := true;
     END IF;
 
@@ -33,26 +33,25 @@ BEGIN
     COMMIT;
 
     BEGIN
-        PERFORM etl.assert_prev_stage('load_stg', 'product_category_name', p_batch);
+        v_stg_step := etl.assert_prev_stage('load_stg', 'product_category_name', p_batch, v_run_id);
 
         SELECT count(*) INTO v_read FROM staging.product_category_name;
         SELECT count(*) INTO v_active FROM ods.ods_product_category_name WHERE NOT is_deleted;
         IF v_read = 0 OR v_read < v_active * c_min_ratio THEN
             RAISE EXCEPTION
-                'snapshot looks broken: staging has % rows, ods has % active rows', v_read, v_active;
+                'снимок выглядит сломанным: в промежуточном состоянии есть % строк, в ods — % активных строк', v_read, v_active;
         END IF;
 
-        UPDATE ods.ods_product_category_name oc
-            SET product_category_name_english =
-                sc.product_category_name_english,
-                row_hash = sc.row_hash,
+        UPDATE ods.ods_product_category_name opc
+            SET product_category_name_english = spc.product_category_name_english,
+                row_hash = spc.row_hash,
                 updated_step_id = v_step_id,
                 updated_at = v_loaded_at,
                 is_deleted = false,
                 deleted_at = NULL
-            FROM staging.product_category_name sc
-            WHERE oc.product_category_name = sc.product_category_name
-                AND (oc.row_hash <> sc.row_hash OR oc.is_deleted);
+            FROM staging.product_category_name spc
+            WHERE opc.product_category_name = spc.product_category_name
+                AND (opc.row_hash <> spc.row_hash OR opc.is_deleted);
         GET DIAGNOSTICS v_upd = ROW_COUNT;
 
         INSERT INTO ods.ods_product_category_name (
@@ -64,73 +63,67 @@ BEGIN
             created_at,
             updated_at)
         SELECT
-            sc.product_category_name,
-            sc.product_category_name_english,
-            sc.row_hash,
+            spc.product_category_name,
+            spc.product_category_name_english,
+            spc.row_hash,
             v_step_id,
             v_step_id,
             v_loaded_at,
             v_loaded_at
-        FROM staging.product_category_name sc
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM ods.ods_product_category_name oc
-            WHERE oc.product_category_name = sc.product_category_name);
+        FROM staging.product_category_name spc
+        WHERE NOT EXISTS (SELECT 1 FROM ods.ods_product_category_name opc
+                          WHERE opc.product_category_name = spc.product_category_name);
         GET DIAGNOSTICS v_ins = ROW_COUNT;
 
-        UPDATE ods.ods_product_category_name oc
+        UPDATE ods.ods_product_category_name opc
             SET is_deleted = true,
                 deleted_at = v_loaded_at,
                 updated_step_id = v_step_id,
                 updated_at = v_loaded_at
-            WHERE NOT oc.is_deleted
-                AND NOT EXISTS (
-                    SELECT 1
-                        FROM staging.product_category_name sc
-                        WHERE sc.product_category_name = oc.product_category_name);
+            WHERE NOT opc.is_deleted
+                AND NOT EXISTS (SELECT 1 FROM staging.product_category_name spc
+                                WHERE spc.product_category_name = opc.product_category_name)
+                AND NOT EXISTS (SELECT 1 FROM audit.reject r
+                                WHERE r.step_id = v_stg_step
+                                    AND r.business_key = opc.product_category_name);
         GET DIAGNOSTICS v_del = ROW_COUNT;
 
         SELECT count(*) INTO v_active FROM ods.ods_product_category_name WHERE NOT is_deleted;
-        IF v_active <> v_read THEN
-            RAISE EXCEPTION
-                'invariant violated: ods active=%, staging=%', v_active, v_read;
+        SELECT count(*) INTO v_held
+        FROM ods.ods_product_category_name opc
+        WHERE NOT opc.is_deleted
+            AND NOT EXISTS (SELECT 1 FROM staging.product_category_name spc
+                           WHERE spc.product_category_name = opc.product_category_name);
+        IF v_active <> v_read + v_held THEN
+            RAISE EXCEPTION 
+                'нарушен инвариант: ods активен=%, staging=%, удерживается из-за quarantine=%', v_active, v_read, v_held;
         END IF;
 
     EXCEPTION WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
-        v_read := 0;
-        v_ins := 0;
-        v_upd := 0;
-        v_del := 0;
+        v_read := 0; v_ins := 0; v_upd := 0; v_del := 0;
     END;
 
     UPDATE audit.run_step
-        SET status = CASE
-                        WHEN v_error IS NULL THEN 'success'
-                        ELSE 'failed'
-                    END,
+        SET status = CASE WHEN v_error IS NULL THEN 'success' ELSE 'failed' END,
             rows_read = v_read,
             rows_inserted = v_ins,
             rows_updated = v_upd + v_del,
             rows_rejected = 0,
             error_message = v_error,
             finished_at = clock_timestamp()
-        WHERE step_id = v_step_id;
+    WHERE step_id = v_step_id;
 
     IF v_own_run THEN
         UPDATE audit.run
-            SET status = CASE
-                            WHEN v_error IS NULL THEN 'success'
-                            ELSE 'failed'
-                        END,
-                finished_at = clock_timestamp()
-            WHERE run_id = v_run_id;
+           SET status = CASE WHEN v_error IS NULL THEN 'success' ELSE 'failed' END,
+               finished_at = clock_timestamp()
+         WHERE run_id = v_run_id;
     END IF;
     COMMIT;
 
     IF v_error IS NOT NULL AND v_own_run THEN
-        RAISE EXCEPTION
-            'load_ods_product_category_name failed: %', v_error;
+        RAISE EXCEPTION 'load_ods_product_category_name провален: %', v_error;
     END IF;
 END
 $$;

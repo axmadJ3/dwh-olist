@@ -12,7 +12,6 @@ DECLARE
     v_step_id int;
     v_stg_step int;
     v_loaded_at timestamptz;
-    v_type text := etl.batch_type(p_batch);
     v_read int := 0;
     v_ins int := 0;
     v_upd int := 0;
@@ -38,13 +37,10 @@ BEGIN
         v_stg_step := etl.assert_prev_stage('load_stg', 'customers', p_batch, v_run_id);
 
         SELECT count(*) INTO v_read FROM staging.customers;
-
-        IF v_type = 'full' THEN
-            SELECT count(*) INTO v_active FROM ods.ods_customer WHERE NOT is_deleted;
-            IF v_read = 0 OR v_read < v_active * c_min_ratio THEN
-                RAISE EXCEPTION
-                    'снимок выглядит сломанным: в промежуточном состоянии есть % строк, в ods — % активных строк', v_read, v_active;
-            END IF;
+        SELECT count(*) INTO v_active FROM ods.ods_customer WHERE NOT is_deleted;
+        IF v_read = 0 OR v_read < v_active * c_min_ratio THEN
+            RAISE EXCEPTION
+                'снимок выглядит сломанным: в промежуточном состоянии есть % строк, в ods — % активных строк', v_read, v_active;
         END IF;
 
         UPDATE ods.ods_customer oc
@@ -59,7 +55,7 @@ BEGIN
                 deleted_at = NULL
             FROM staging.customers sc
             WHERE oc.customer_id = sc.customer_id
-                AND (oc.row_hash <> sc.row_hash OR oc.is_deleted);
+                AND (oc.row_hash <> sc.row_hash);
         GET DIAGNOSTICS v_upd = ROW_COUNT;
 
         INSERT INTO ods.ods_customer (
@@ -85,33 +81,30 @@ BEGIN
             v_loaded_at,
             v_loaded_at
         FROM staging.customers sc
-        WHERE NOT EXISTS (SELECT 1 FROM ods.ods_customer oc WHERE oc.customer_id = sc.customer_id);
+        WHERE NOT EXISTS (SELECT sc.custoemr_id FROM ods.ods_customer oc WHERE oc.customer_id = sc.customer_id);
         GET DIAGNOSTICS v_ins = ROW_COUNT;
 
-        IF v_type = 'full' THEN
-            UPDATE ods.ods_customer oc
-                SET is_deleted = true,
-                    deleted_at = v_loaded_at,
-                    updated_step_id = v_step_id,
-                    updated_at = v_loaded_at
-                WHERE NOT oc.is_deleted
-                    AND NOT EXISTS (SELECT 1 FROM staging.customers sc
-                                    WHERE sc.customer_id = oc.customer_id)
-                    AND NOT EXISTS (SELECT 1 FROM audit.reject r
-                                    WHERE r.step_id = v_stg_step
-                                        AND r.business_key = replace(oc.customer_id::text, '-', ''));
-            GET DIAGNOSTICS v_del = ROW_COUNT;
-
-            SELECT count(*) INTO v_active FROM ods.ods_customer WHERE NOT is_deleted;
-            SELECT count(*) INTO v_held
-            FROM ods.ods_customer oc
+        UPDATE ods.ods_customer oc
+            SET is_deleted = true,
+                deleted_at = v_loaded_at,
+                updated_step_id = v_step_id,
+                updated_at = v_loaded_at
             WHERE NOT oc.is_deleted
                 AND NOT EXISTS (SELECT 1 FROM staging.customers sc
-                               WHERE sc.customer_id = oc.customer_id);
-            IF v_active <> v_read + v_held THEN
-                RAISE EXCEPTION 
-                    'нарушен инвариант: ods активен=%, staging=%, удерживается из-за quarantine=%', v_active, v_read, v_held;
-            END IF;
+                                WHERE sc.customer_id = oc.customer_id)
+                AND NOT EXISTS (SELECT 1 FROM audit.reject r
+                                WHERE r.step_id = v_stg_step
+                                    AND r.business_key = replace(oc.customer_id::text, '-', ''));
+        GET DIAGNOSTICS v_del = ROW_COUNT;
+        SELECT count(*) INTO v_active FROM ods.ods_customer WHERE NOT is_deleted;
+        SELECT count(*) INTO v_held
+        FROM ods.ods_customer oc
+        WHERE NOT oc.is_deleted
+            AND NOT EXISTS (SELECT 1 FROM staging.customers sc
+                           WHERE sc.customer_id = oc.customer_id);
+        IF v_active <> v_read + v_held THEN
+            RAISE EXCEPTION 
+                'нарушен инвариант: ods активен=%, staging=%, удерживается из-за quarantine=%', v_active, v_read, v_held;
         END IF;
 
     EXCEPTION WHEN OTHERS THEN
