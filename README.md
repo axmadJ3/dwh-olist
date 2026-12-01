@@ -45,7 +45,7 @@ flowchart LR
 | Слой | Схема | Назначение |
 |---|---|---|
 | RAW | `raw` (+ `ext` для foreign tables) | данные источника как есть, все колонки `text` |
-| STG | `staging` | типизация, нормализация, валидация, дедупликация |
+| STG | `staging` | типизация, очистка, валидация, дедупликация |
 | ODS | `ods` | актуальное состояние сущностей по бизнес-ключам, soft-delete |
 | DDS | `dds` | измерения и факты |
 | DM | | витрины (продажи, доставка) |
@@ -245,7 +245,7 @@ CALL etl.load_raw_customers('batch_001');
 Очистка, валидация и типизация `raw.customers` → `staging.customers`.
 
 ```
-raw.customers → нормализация → валидация → дедупликация → staging.customers
+raw.customers → очистка → валидация → дедупликация → staging.customers
                                       └→ audit.reject + audit.quarantine
 ```
 
