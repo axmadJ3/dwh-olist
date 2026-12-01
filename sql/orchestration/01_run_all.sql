@@ -31,7 +31,7 @@ BEGIN
             WHEN 'dds' THEN CALL etl.run_dds(p_batch, v_run_id);
         END CASE;
 
-        EXIT WHEN etl.count_failed(v_run_id,  'load_' || v_stage END) > 0;
+        EXIT WHEN etl.count_failed(v_run_id, 'load_' || v_stage) > 0;
     END LOOP;
 
     UPDATE audit.run

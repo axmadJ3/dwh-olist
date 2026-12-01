@@ -1,3 +1,4 @@
+
 CREATE TABLE ods.ods_customer (
     customer_id uuid PRIMARY KEY,
     customer_unique_id uuid NOT NULL,

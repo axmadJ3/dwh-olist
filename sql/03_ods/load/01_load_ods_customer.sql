@@ -81,7 +81,10 @@ BEGIN
             v_loaded_at,
             v_loaded_at
         FROM staging.customers sc
-        WHERE NOT EXISTS (SELECT sc.custoemr_id FROM ods.ods_customer oc WHERE oc.customer_id = sc.customer_id);
+        WHERE NOT EXISTS (
+            SELECT sc.custoemr_id 
+            FROM ods.ods_customer oc 
+            WHERE oc.customer_id = sc.customer_id);
         GET DIAGNOSTICS v_ins = ROW_COUNT;
 
         UPDATE ods.ods_customer oc
@@ -94,8 +97,10 @@ BEGIN
                                 WHERE sc.customer_id = oc.customer_id)
                 AND NOT EXISTS (SELECT 1 FROM audit.reject r
                                 WHERE r.step_id = v_stg_step
-                                    AND r.business_key = replace(oc.customer_id::text, '-', ''));
+                                    AND r.business_key = replace(
+                                        oc.customer_id::text, '-', ''));
         GET DIAGNOSTICS v_del = ROW_COUNT;
+
         SELECT count(*) INTO v_active FROM ods.ods_customer WHERE NOT is_deleted;
         SELECT count(*) INTO v_held
         FROM ods.ods_customer oc

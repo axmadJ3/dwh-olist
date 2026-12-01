@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS dds.dim_date (
 
 CREATE TABLE IF NOT EXISTS dds.dim_customer (
     customer_sk int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    customer_id uuid NOT NULL UNIQUE,     -- бизнес-ключ
+    customer_id uuid NOT NULL UNIQUE,
     customer_unique_id uuid NOT NULL,
     customer_zip_code_prefix char(5) NOT NULL,
     customer_city text NOT NULL,

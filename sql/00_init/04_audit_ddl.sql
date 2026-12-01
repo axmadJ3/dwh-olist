@@ -1,3 +1,4 @@
+
 CREATE TABLE IF NOT EXISTS audit.run (
     run_id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     batch_name text NOT NULL,

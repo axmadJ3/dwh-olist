@@ -59,10 +59,11 @@ BEGIN
             FROM raw.customers r
         ), fixed AS (
             SELECT normalized.*,
-                   CASE WHEN zip_raw ~ '^[0-9]{1,5}$'
+                CASE WHEN zip_raw ~ '^[0-9]{1,5}$'
                         THEN lpad(zip_raw, 5, '0')
                         ELSE zip_raw
-                   END AS customer_zip_code_prefix
+                END AS customer_zip_code_prefix,
+                (zip_raw ~ '^[0-9]{1,4}$') AS zip_padded
             FROM normalized
         ), validated AS (
             SELECT fixed.*,
@@ -118,6 +119,24 @@ BEGIN
         FROM tmp_customers t
         WHERE t.rule_code IS NOT NULL;
         GET DIAGNOSTICS v_rej = ROW_COUNT;
+
+        INSERT INTO audit.reject (
+            step_id,
+            table_name,
+            rule_code,
+            business_key,
+            source_row,
+            rejected_at)
+        SELECT v_step_id,
+            'customers',
+            'CUST_ZIP_LPAD',
+            t.customer_id,
+            t.source_row,
+            v_loaded_at
+        FROM tmp_customers t
+        WHERE t.rule_code IS NULL
+            AND t.zip_padded;
+        GET DIAGNOSTICS v_fix = ROW_COUNT;
 
         INSERT INTO audit.quarantine (
             table_name,
@@ -193,11 +212,6 @@ BEGIN
             WHERE q.table_name = 'customers'
                 AND q.status = 'open'
                 AND q.last_step_id <> v_step_id;
-
-        SELECT count(*) FILTER (WHERE t.was_fixed)
-        INTO v_fix 
-        FROM tmp_customers t
-        WHERE t.rule_code IS NULL AND t.zip_raw ~ '^[0-9]{1,4}$';
 
         IF v_read <> v_ins + v_rej THEN
             RAISE EXCEPTION

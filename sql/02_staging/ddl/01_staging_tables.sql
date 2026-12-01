@@ -1,3 +1,4 @@
+
 CREATE TABLE staging.customers (
     customer_id uuid PRIMARY KEY,
     customer_unique_id uuid NOT NULL,
